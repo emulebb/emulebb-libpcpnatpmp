@@ -930,6 +930,8 @@ pcp_flow_info_t *pcp_flow_get_info(pcp_flow_t *f, size_t *info_count) {
     return info_buf;
 }
 
+void pcp_free_flow_info(pcp_flow_info_t *flow_info) { free(flow_info); }
+
 void pcp_flow_set_user_data(pcp_flow_t *f, void *userdata) {
     pcp_flow_t *fiter = f;
 

@@ -108,7 +108,7 @@ int main(int argc, char *argv[]) {
     pcp_close_flow(flow);
     pcp_delete_flow(flow);
     flow = NULL;
-    free(flow_info);
+    pcp_free_flow_info(flow_info);
 
     PD_SOCKET_CLEANUP();
     pcp_terminate(ctx, 0);
