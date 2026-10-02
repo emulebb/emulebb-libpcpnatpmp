@@ -290,6 +290,9 @@ typedef struct pcp_flow_info {
 // needed.
 pcp_flow_info_t *pcp_flow_get_info(pcp_flow_t *f, size_t *info_count);
 
+/* Releases the array returned by pcp_flow_get_info. */
+void pcp_free_flow_info(pcp_flow_info_t *flow_info);
+
 // callback function type - called when flow state has changed
 typedef void (*pcp_flow_change_notify)(pcp_flow_t *f, struct sockaddr *src_addr,
                                        struct sockaddr *ext_addr, pcp_fstate_e,
