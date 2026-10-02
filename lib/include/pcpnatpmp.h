@@ -80,7 +80,8 @@ typedef enum {
     PCP_ERR_TIMEOUT = -11,
     PCP_ERR_NOT_FOUND = -12,
     PCP_ERR_WOULDBLOCK = -13,
-    PCP_ERR_ADDRINUSE = -14
+    PCP_ERR_ADDRINUSE = -14,
+    PCP_ERR_ROUTE_MISMATCH = -15
 } pcp_errno;
 
 /* DEBUG levels */
@@ -126,9 +127,26 @@ typedef struct pcp_socket_vt_s {
 #define DISABLE_AUTODISCOVERY 0
 pcp_ctx_t *pcp_init(uint8_t autodiscovery, pcp_socket_vt_t *socket_vt);
 
+/*
+ * Initialize the library while limiting automatically discovered servers to
+ * gateways whose selected route uses source_addr. This keeps PCP discovery on
+ * the same interface as an application-selected data-plane address.
+ */
+pcp_ctx_t *pcp_init_for_source(uint8_t autodiscovery,
+                               pcp_socket_vt_t *socket_vt,
+                               struct sockaddr *source_addr);
+
 // returns internal pcp server ID, -1 => error occurred
 int pcp_add_server(pcp_ctx_t *ctx, struct sockaddr *pcp_server,
                    uint8_t pcp_version);
+
+/*
+ * Add an explicit server only when the route selected for pcp_server uses
+ * source_addr. Returns PCP_ERR_ROUTE_MISMATCH when it would use another route.
+ */
+int pcp_add_server_for_source(pcp_ctx_t *ctx, struct sockaddr *pcp_server,
+                              uint8_t pcp_version,
+                              struct sockaddr *source_addr);
 
 /*
  * Close socket fds and clean up all settings, frees all library buffers

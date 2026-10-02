@@ -101,7 +101,25 @@ void pcp_set_restart_delay(pcp_ctx_t *ctx, uint32_t max_ms) {
     }
 }
 
-pcp_ctx_t *pcp_init(uint8_t autodiscovery, pcp_socket_vt_t *socket_vt) {
+int pcp_add_server_for_source(pcp_ctx_t *ctx, struct sockaddr *pcp_server,
+                              uint8_t pcp_version,
+                              struct sockaddr *source_addr) {
+    pcp_errno route_result;
+
+    if ((!ctx) || (!pcp_server) || (!source_addr))
+        return PCP_ERR_BAD_ARGS;
+    if (pcp_version > PCP_MAX_SUPPORTED_VERSION)
+        return PCP_ERR_UNSUP_VERSION;
+
+    route_result = psd_server_matches_source(pcp_server, source_addr);
+    if (route_result != PCP_ERR_SUCCESS)
+        return route_result;
+    return psd_add_pcp_server(ctx, pcp_server, pcp_version);
+}
+
+static pcp_ctx_t *pcp_init_internal(uint8_t autodiscovery,
+                                    pcp_socket_vt_t *socket_vt,
+                                    struct sockaddr *source_addr) {
     pcp_ctx_t *ctx = (pcp_ctx_t *)calloc(1, sizeof(pcp_ctx_t));
 
     pcp_logger_init();
@@ -139,10 +157,22 @@ pcp_ctx_t *pcp_init(uint8_t autodiscovery, pcp_socket_vt_t *socket_vt) {
     PCP_LOG(PCP_LOGLVL_DEBUG, "%s", "Created a new PCP socket.");
 
     if (autodiscovery)
-        psd_add_gws(ctx);
+        psd_add_gws(ctx, source_addr);
 
     PCP_LOG_END(PCP_LOGLVL_DEBUG);
     return ctx;
+}
+
+pcp_ctx_t *pcp_init(uint8_t autodiscovery, pcp_socket_vt_t *socket_vt) {
+    return pcp_init_internal(autodiscovery, socket_vt, NULL);
+}
+
+pcp_ctx_t *pcp_init_for_source(uint8_t autodiscovery,
+                               pcp_socket_vt_t *socket_vt,
+                               struct sockaddr *source_addr) {
+    if (!source_addr)
+        return NULL;
+    return pcp_init_internal(autodiscovery, socket_vt, source_addr);
 }
 
 int pcp_eval_flow_state(pcp_flow_t *flow, pcp_fstate_e *fstate) {

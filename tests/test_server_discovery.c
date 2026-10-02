@@ -46,6 +46,9 @@ int main(void) {
     pcp_flow_t *f;
     pcp_fstate_e ret;
     pcp_server_t *s;
+    pcp_ctx_t *route_ctx;
+    struct sockaddr_in route_source;
+    struct sockaddr_in wrong_source;
     int sindx, sindx1;
 #ifdef PCP_USE_IPV6_SOCKET
     int sindx2;
@@ -59,6 +62,22 @@ int main(void) {
     PD_SOCKET_STARTUP();
 
     pcp_log_level = PCP_LOGLVL_INFO;
+
+    memset(&route_source, 0, sizeof(route_source));
+    route_source.sin_family = AF_INET;
+    route_source.sin_addr.s_addr = htonl(0x7f000001);
+    memset(&wrong_source, 0, sizeof(wrong_source));
+    wrong_source.sin_family = AF_INET;
+    wrong_source.sin_addr.s_addr = htonl(0xc0000201);
+    route_ctx = pcp_init(DISABLE_AUTODISCOVERY, NULL);
+    TEST(pcp_add_server_for_source(route_ctx, Sock_pton("127.0.0.1:5351"),
+                                   PCP_MAX_SUPPORTED_VERSION,
+                                   (struct sockaddr *)&route_source) >= 0);
+    TEST(pcp_add_server_for_source(route_ctx, Sock_pton("127.0.0.2:5351"),
+                                   PCP_MAX_SUPPORTED_VERSION,
+                                   (struct sockaddr *)&wrong_source) ==
+         PCP_ERR_ROUTE_MISMATCH);
+    pcp_terminate(route_ctx, 0);
 
     ctx = pcp_init(ENABLE_AUTODISCOVERY, NULL);
 
