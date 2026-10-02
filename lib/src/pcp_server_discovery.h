@@ -28,8 +28,10 @@
 
 #include "pcp_client_db.h"
 
-void psd_add_gws(pcp_ctx_t *ctx);
+void psd_add_gws(pcp_ctx_t *ctx, struct sockaddr *source_addr);
 pcp_errno psd_add_pcp_server(pcp_ctx_t *ctx, struct sockaddr *sa,
                              uint8_t version);
+pcp_errno psd_server_matches_source(struct sockaddr *server_addr,
+                                    struct sockaddr *source_addr);
 
 #endif /* PCP_SERVER_DISCOVERY_H_ */

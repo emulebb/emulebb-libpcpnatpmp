@@ -145,7 +145,67 @@ static pcp_errno psd_fill_pcp_server_src(pcp_server_t *s) {
     return PCP_ERR_SUCCESS;
 }
 
-void psd_add_gws(pcp_ctx_t *ctx) {
+static pcp_errno psd_server_source(struct sockaddr *server_addr,
+                                   struct in6_addr *source_ip,
+                                   uint32_t *source_scope_id) {
+    const char *err = NULL;
+
+    if ((!server_addr) || (!source_ip))
+        return PCP_ERR_BAD_ARGS;
+
+    memset(source_ip, 0, sizeof(*source_ip));
+    if (source_scope_id)
+        *source_scope_id = 0;
+
+    if (server_addr->sa_family == AF_INET) {
+        err = findsaddr((struct sockaddr_in *)server_addr, source_ip);
+    } else if (server_addr->sa_family == AF_INET6) {
+        struct sockaddr_in6 *server6 = (struct sockaddr_in6 *)server_addr;
+        if (IN6_IS_ADDR_V4MAPPED(&server6->sin6_addr)) {
+            struct sockaddr_in server4;
+            memset(&server4, 0, sizeof(server4));
+            server4.sin_family = AF_INET;
+            server4.sin_port = server6->sin6_port;
+            server4.sin_addr.s_addr = S6_ADDR32(&server6->sin6_addr)[3];
+            SET_SA_LEN(&server4, sizeof(server4));
+            err = findsaddr(&server4, source_ip);
+        } else {
+            err = findsaddr6(server6, source_ip, source_scope_id);
+        }
+    } else {
+        return PCP_ERR_BAD_AFINET;
+    }
+
+    return err ? PCP_ERR_UNKNOWN : PCP_ERR_SUCCESS;
+}
+
+pcp_errno psd_server_matches_source(struct sockaddr *server_addr,
+                                    struct sockaddr *source_addr) {
+    struct in6_addr selected_source;
+    struct in6_addr required_source;
+    uint32_t selected_scope_id = 0;
+    uint32_t required_scope_id = 0;
+    pcp_errno result;
+
+    if ((!server_addr) || (!source_addr))
+        return PCP_ERR_BAD_ARGS;
+
+    result = psd_server_source(server_addr, &selected_source,
+                               &selected_scope_id);
+    if (result != PCP_ERR_SUCCESS)
+        return result;
+
+    pcp_fill_in6_addr(&required_source, NULL, &required_scope_id, source_addr);
+    if (!IN6_ARE_ADDR_EQUAL(&selected_source, &required_source))
+        return PCP_ERR_ROUTE_MISMATCH;
+    if (IN6_IS_ADDR_LINKLOCAL(&required_source) && required_scope_id &&
+        selected_scope_id != required_scope_id)
+        return PCP_ERR_ROUTE_MISMATCH;
+
+    return PCP_ERR_SUCCESS;
+}
+
+void psd_add_gws(pcp_ctx_t *ctx, struct sockaddr *source_addr) {
     struct sockaddr_in6 *gws = NULL, *gw;
     int rcount = getgateways(&gws);
 
@@ -162,6 +222,11 @@ void psd_add_gws(pcp_ctx_t *ctx) {
             continue;
 
         if (get_pcp_server_by_ip(ctx, &gw->sin6_addr, gw->sin6_scope_id))
+            continue;
+
+        if (source_addr &&
+            psd_server_matches_source((struct sockaddr *)gw, source_addr) !=
+                PCP_ERR_SUCCESS)
             continue;
 
         pcps_indx = pcp_new_server(ctx, &gw->sin6_addr, ntohs(PCP_SERVER_PORT),

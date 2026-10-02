@@ -90,7 +90,25 @@ int pcp_add_server(pcp_ctx_t *ctx, struct sockaddr *pcp_server,
     return res;
 }
 
-pcp_ctx_t *pcp_init(uint8_t autodiscovery, pcp_socket_vt_t *socket_vt) {
+int pcp_add_server_for_source(pcp_ctx_t *ctx, struct sockaddr *pcp_server,
+                              uint8_t pcp_version,
+                              struct sockaddr *source_addr) {
+    pcp_errno route_result;
+
+    if ((!ctx) || (!pcp_server) || (!source_addr))
+        return PCP_ERR_BAD_ARGS;
+    if (pcp_version > PCP_MAX_SUPPORTED_VERSION)
+        return PCP_ERR_UNSUP_VERSION;
+
+    route_result = psd_server_matches_source(pcp_server, source_addr);
+    if (route_result != PCP_ERR_SUCCESS)
+        return route_result;
+    return psd_add_pcp_server(ctx, pcp_server, pcp_version);
+}
+
+static pcp_ctx_t *pcp_init_internal(uint8_t autodiscovery,
+                                    pcp_socket_vt_t *socket_vt,
+                                    struct sockaddr *source_addr) {
     pcp_ctx_t *ctx = (pcp_ctx_t *)calloc(1, sizeof(pcp_ctx_t));
 
     pcp_logger_init();
@@ -126,10 +144,22 @@ pcp_ctx_t *pcp_init(uint8_t autodiscovery, pcp_socket_vt_t *socket_vt) {
     PCP_LOG(PCP_LOGLVL_DEBUG, "%s", "Created a new PCP socket.");
 
     if (autodiscovery)
-        psd_add_gws(ctx);
+        psd_add_gws(ctx, source_addr);
 
     PCP_LOG_END(PCP_LOGLVL_DEBUG);
     return ctx;
+}
+
+pcp_ctx_t *pcp_init(uint8_t autodiscovery, pcp_socket_vt_t *socket_vt) {
+    return pcp_init_internal(autodiscovery, socket_vt, NULL);
+}
+
+pcp_ctx_t *pcp_init_for_source(uint8_t autodiscovery,
+                               pcp_socket_vt_t *socket_vt,
+                               struct sockaddr *source_addr) {
+    if (!source_addr)
+        return NULL;
+    return pcp_init_internal(autodiscovery, socket_vt, source_addr);
 }
 
 int pcp_eval_flow_state(pcp_flow_t *flow, pcp_fstate_e *fstate) {
@@ -713,6 +743,8 @@ pcp_flow_info_t *pcp_flow_get_info(pcp_flow_t *f, size_t *info_count) {
 
     for (fiter = f, info_iter = info_buf; fiter != NULL;
          fiter = fiter->next_child, ++info_iter) {
+        pcp_server_t *server = get_pcp_server(fiter->ctx,
+                                              fiter->pcp_server_indx);
 
         switch (fiter->state) {
         case pfs_wait_after_short_life_error:
@@ -732,6 +764,8 @@ pcp_flow_info_t *pcp_flow_get_info(pcp_flow_t *f, size_t *info_count) {
         info_iter->recv_lifetime_end = fiter->recv_lifetime;
         info_iter->lifetime_renew_s = fiter->lifetime;
         info_iter->pcp_result_code = fiter->recv_result;
+        if (server)
+            info_iter->pcp_version = server->pcp_version;
         memcpy(&info_iter->int_ip, &fiter->kd.src_ip, sizeof(struct in6_addr));
         memcpy(&info_iter->pcp_server_ip, &fiter->kd.pcp_server_ip,
                sizeof(info_iter->pcp_server_ip));
