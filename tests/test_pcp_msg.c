@@ -40,13 +40,13 @@ int main(void) {
 
         natpmp_a.ver = 0;
         natpmp_a.opcode = 0;
-        natpmp_a.result = htons(11);
+        natpmp_a.result = htons(0);
         natpmp_a.epoch = htonl(1234);
         natpmp_a.ext_ip = 0x01020304;
 
         natpmp_mt.ver = 0;
         natpmp_mt.opcode = NATPMP_OPCODE_MAP_TCP;
-        natpmp_mt.result = htons(11);
+        natpmp_mt.result = htons(0);
         natpmp_mt.epoch = htonl(1234);
         natpmp_mt.ext_port = htons(1234);
         natpmp_mt.int_port = htons(3456);
@@ -54,7 +54,7 @@ int main(void) {
 
         natpmp_mu.ver = 0;
         natpmp_mu.opcode = NATPMP_OPCODE_MAP_UDP;
-        natpmp_mu.result = htons(11);
+        natpmp_mu.result = htons(0);
         natpmp_mu.epoch = htonl(1234);
         natpmp_mu.ext_port = htons(1234);
         natpmp_mu.int_port = htons(3456);
@@ -66,11 +66,12 @@ int main(void) {
         TEST(parse_response(&msg) == PCP_ERR_SUCCESS);
         TEST(msg.recv_version == 0);
         TEST(msg.recv_epoch == 1234);
-        TEST(msg.recv_result == 11);
+        TEST(msg.recv_result == PCP_RES_SUCCESS);
         msg.pcp_msg_len = sizeof(natpmp_a) - 1;
         TEST(parse_response(&msg) != PCP_ERR_SUCCESS);
 
         natpmp_a.ver++;
+        natpmp_a.result = htons(11);
         memset(&msg, 0, sizeof(msg));
         memcpy(&msg.pcp_msg_buffer, &natpmp_a, sizeof(natpmp_a));
         msg.pcp_msg_len = sizeof(natpmp_a);
@@ -102,7 +103,7 @@ int main(void) {
         TEST(msg.recv_version == 0);
         TEST(msg.recv_epoch == 1234);
         TEST(msg.recv_lifetime == 2233);
-        TEST(msg.recv_result == 11);
+        TEST(msg.recv_result == PCP_RES_SUCCESS);
 
         memset(&msg, 0, sizeof(msg));
         memcpy(&msg.pcp_msg_buffer, &natpmp_mu, sizeof(natpmp_mu));
@@ -114,7 +115,17 @@ int main(void) {
         TEST(msg.recv_version == 0);
         TEST(msg.recv_epoch == 1234);
         TEST(msg.recv_lifetime == 2233);
-        TEST(msg.recv_result == 11);
+        TEST(msg.recv_result == PCP_RES_SUCCESS);
+
+        /* RFC 6886 code 4 is transient, unlike PCP code 4. */
+        natpmp_mu.result = htons(4);
+        natpmp_mu.lifetime = 0;
+        memset(&msg, 0, sizeof(msg));
+        memcpy(&msg.pcp_msg_buffer, &natpmp_mu, sizeof(natpmp_mu));
+        msg.pcp_msg_len = sizeof(natpmp_mu);
+        TEST(parse_response(&msg) == PCP_ERR_SUCCESS);
+        TEST(msg.recv_result == PCP_RES_NO_RESOURCES);
+        TEST(msg.recv_lifetime == 30);
 
         msg.pcp_msg_len = sizeof(natpmp_mu) - 1;
         TEST(parse_response(&msg) != PCP_ERR_SUCCESS);
