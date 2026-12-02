@@ -39,6 +39,13 @@
 #define NATPMP_OPCODE_MAP_UDP 1
 #define NATPMP_OPCODE_MAP_TCP 2
 
+#define NATPMP_RES_SUCCESS 0
+#define NATPMP_RES_UNSUPP_VERSION 1
+#define NATPMP_RES_NOT_AUTHORIZED 2
+#define NATPMP_RES_NETWORK_FAILURE 3
+#define NATPMP_RES_NO_RESOURCES 4
+#define NATPMP_RES_UNSUPP_OPCODE 5
+
 /* Possible response codes sent by server, as a result of client request*/
 #define PCP_RES_SUCCESS 0
 #define PCP_RES_UNSUPP_VERSION 1

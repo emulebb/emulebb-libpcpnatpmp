@@ -607,6 +607,40 @@ static pcp_errno parse_sadscp(pcp_recv_msg_t *f, void *r) {
 #endif
 
 #ifndef PCP_DISABLE_NATPMP
+#define NATPMP_TRANSIENT_RETRY_SECONDS 30
+
+static pcp_errno parse_natpmp_result(pcp_recv_msg_t *f, uint16_t result) {
+    switch (ntohs(result)) {
+    case NATPMP_RES_SUCCESS:
+        f->recv_result = PCP_RES_SUCCESS;
+        break;
+    case NATPMP_RES_UNSUPP_VERSION:
+        f->recv_result = PCP_RES_UNSUPP_VERSION;
+        break;
+    case NATPMP_RES_NOT_AUTHORIZED:
+        f->recv_result = PCP_RES_NOT_AUTHORIZED;
+        break;
+    case NATPMP_RES_NETWORK_FAILURE:
+        f->recv_result = PCP_RES_NETWORK_FAILURE;
+        break;
+    case NATPMP_RES_NO_RESOURCES:
+        f->recv_result = PCP_RES_NO_RESOURCES;
+        break;
+    case NATPMP_RES_UNSUPP_OPCODE:
+        f->recv_result = PCP_RES_UNSUPP_OPCODE;
+        break;
+    default:
+        return PCP_ERR_RECV_FAILED;
+    }
+    /* NAT-PMP has no error-lifetime field. Apply a short retry delay
+     * when its transient error enters the PCP state machine. */
+    if (f->recv_result == PCP_RES_NETWORK_FAILURE ||
+        f->recv_result == PCP_RES_NO_RESOURCES) {
+        f->recv_lifetime = NATPMP_TRANSIENT_RETRY_SECONDS;
+    }
+    return PCP_ERR_SUCCESS;
+}
+
 static pcp_errno parse_v0_resp(pcp_recv_msg_t *f, pcp_response_t *resp) {
     switch (f->kd.operation) {
     case PCP_OPCODE_ANNOUNCE:
@@ -619,7 +653,7 @@ static pcp_errno parse_v0_resp(pcp_recv_msg_t *f, pcp_response_t *resp) {
             S6_ADDR32(&f->assigned_ext_ip)[2] = htonl(0xFFFF);
             S6_ADDR32(&f->assigned_ext_ip)[3] = r->ext_ip;
 
-            return PCP_ERR_SUCCESS;
+            return parse_natpmp_result(f, r->result);
         }
         break;
     case NATPMP_OPCODE_MAP_TCP:
@@ -631,12 +665,11 @@ static pcp_errno parse_v0_resp(pcp_recv_msg_t *f, pcp_response_t *resp) {
             f->kd.map_peer.src_port = r->int_port;
             f->recv_epoch = ntohl(r->epoch);
             f->recv_lifetime = ntohl(r->lifetime);
-            f->recv_result = ntohs(r->result);
             f->kd.map_peer.protocol = f->kd.operation == NATPMP_OPCODE_MAP_TCP
                                           ? IPPROTO_TCP
                                           : IPPROTO_UDP;
             f->kd.operation = PCP_OPCODE_MAP;
-            return PCP_ERR_SUCCESS;
+            return parse_natpmp_result(f, r->result);
         }
         break;
     default:
@@ -646,9 +679,8 @@ static pcp_errno parse_v0_resp(pcp_recv_msg_t *f, pcp_response_t *resp) {
     if (f->pcp_msg_len == sizeof(nat_pmp_inv_version_resp_t)) {
         nat_pmp_inv_version_resp_t *r = (nat_pmp_inv_version_resp_t *)resp;
 
-        f->recv_result = ntohs(r->result);
         f->recv_epoch = ntohl(r->epoch);
-        return PCP_ERR_SUCCESS;
+        return parse_natpmp_result(f, r->result);
     }
 
     return PCP_ERR_RECV_FAILED;
