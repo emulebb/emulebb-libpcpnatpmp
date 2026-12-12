@@ -65,7 +65,7 @@
 #include "pcp_win_defines.h"
 #endif
 
-#if defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__)
 #include <net/if_dl.h> //struct sockaddr_dl
 
 #include <sys/sysctl.h>
