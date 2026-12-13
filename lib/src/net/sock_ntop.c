@@ -168,7 +168,9 @@ int sock_pton(const char *cp, struct sockaddr *sa) {
         memset(&hints, 0, sizeof hints);
         hints.ai_family = AF_UNSPEC;
         hints.ai_socktype = SOCK_DGRAM;
+#ifdef AI_V4MAPPED
         hints.ai_flags = AI_V4MAPPED;
+#endif
 
         if ((rv = getaddrinfo(host_name, port, &hints, &servinfo)) != 0) {
             fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(rv));
@@ -333,7 +335,9 @@ int sock_pton_with_prefix(const char *cp, struct sockaddr *sa,
         memset(&hints, 0, sizeof hints);
         hints.ai_family = AF_UNSPEC;
         hints.ai_socktype = SOCK_DGRAM;
+#ifdef AI_V4MAPPED
         hints.ai_flags = AI_V4MAPPED;
+#endif
 
         if ((rv = getaddrinfo(host_name, port, &hints, &servinfo)) != 0) {
             fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(rv));
