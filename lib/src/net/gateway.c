@@ -65,7 +65,8 @@
 #include "pcp_win_defines.h"
 #endif
 
-#if defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__DragonFly__) ||      \
+    defined(__OpenBSD__) || defined(__NetBSD__)
 #include <net/if_dl.h> //struct sockaddr_dl
 
 #include <sys/sysctl.h>
@@ -354,127 +355,115 @@ int getgateways(struct sockaddr_in6 **gws) {
 
 #ifdef USE_SOCKET_ROUTE
 
-struct sockaddr;
-struct in6_addr;
-
-/* Adapted from Richard Stevens, UNIX Network Programming  */
-
-/*
- * Round up 'a' to next multiple of 'size', which must be a power of 2
- */
-#define ROUNDUP(a, size) (((a) & ((size)-1)) ? (1 + ((a) | ((size)-1))) : (a))
-
-/*
- * Step to next socket address structure;
- * if sa_len is 0, assume it is sizeof(u_long). Using u_long only works on
- 32-bit machines. In 64-bit machines it needs to be u_int32_t !!
- */
-#define NEXT_SA(ap)                                                            \
-    ap = (struct sockaddr *)((caddr_t)ap +                                     \
-                             (ap->sa_len                                       \
-                                  ? ROUNDUP(ap->sa_len, sizeof(uint32_t))      \
-                                  : sizeof(uint32_t)))
-
-/* thanks Stevens for this very handy function */
-static void get_rtaddrs(int addrs, struct sockaddr *sa,
-                        struct sockaddr **rti_info) {
-    int i;
-
-    for (i = 0; i < RTAX_MAX; i++) {
-        if (addrs & (1 << i)) {
-            rti_info[i] = sa;
-            NEXT_SA(sa);
-        } else
-            rti_info[i] = NULL;
-    }
+static size_t route_address_span(size_t length) {
+#if defined(__NetBSD__)
+    return RT_ROUNDUP(length);
+#else
+#if defined(__OpenBSD__)
+    const size_t alignment = sizeof(long);
+#else
+    const size_t alignment = sizeof(uint32_t);
+#endif
+    return length ? ((length + alignment - 1) & ~(alignment - 1)) : alignment;
+#endif
 }
 
-/* Portable (hopefully) function to lookup routing tables. sysctl()'s
- advantage is that it does not need root permissions. Routing sockets
- need root permission since it is of type SOCK_RAW. */
+/* Destination and gateway are the first two addresses when both bits are set. */
+static const struct sockaddr *route_gateway(const struct rt_msghdr *rtm) {
+    size_t header_size = sizeof(*rtm);
+    size_t available, destination_span;
+    const struct sockaddr *destination, *gateway;
+
+#if defined(__OpenBSD__)
+    header_size = rtm->rtm_hdrlen;
+#endif
+    if (header_size < sizeof(*rtm) || header_size > rtm->rtm_msglen ||
+        (rtm->rtm_addrs & (RTA_DST | RTA_GATEWAY)) != (RTA_DST | RTA_GATEWAY))
+        return NULL;
+
+    available = rtm->rtm_msglen - header_size;
+    if (available < 2)
+        return NULL;
+    destination = (const struct sockaddr *)((const char *)rtm + header_size);
+    destination_span = route_address_span(destination->sa_len);
+    if (destination_span > available - 2)
+        return NULL;
+
+    gateway = (const struct sockaddr *)((const char *)destination + destination_span);
+    if (gateway->sa_len > available - destination_span)
+        return NULL;
+    if ((gateway->sa_family == AF_INET &&
+         gateway->sa_len >= sizeof(struct sockaddr_in)) ||
+        (gateway->sa_family == AF_INET6 &&
+         gateway->sa_len >= sizeof(struct sockaddr_in6)))
+        return gateway;
+    return NULL;
+}
+
+/* Read the kernel's route table without opening a raw routing socket. */
 static char *net_rt_dump(int type, int family, int flags, size_t *lenp) {
-    int mib[6];
+    int mib[6] = {CTL_NET, AF_ROUTE, 0, family, type, flags};
     char *buf;
 
-    mib[0] = CTL_NET;
-    mib[1] = AF_ROUTE;
-    mib[2] = 0;
-    mib[3] = family; /* only addresses of this family */
-    mib[4] = type;
-    mib[5] = flags; /* not looked at with NET_RT_DUMP */
     if (sysctl(mib, 6, NULL, lenp, NULL, 0) < 0)
-        return (NULL);
-
-    if ((buf = malloc(*lenp)) == NULL)
-        return (NULL);
-    if (sysctl(mib, 6, buf, lenp, NULL, 0) < 0)
-        return (NULL);
-
-    return (buf);
+        return NULL;
+    if ((buf = malloc(*lenp ? *lenp : 1)) == NULL)
+        return NULL;
+    if (sysctl(mib, 6, buf, lenp, NULL, 0) < 0) {
+        free(buf);
+        return NULL;
+    }
+    return buf;
 }
 
-/* Performs a route table dump selecting only entries that have Gateways.
- This means that the return buffer will have many duplicate entries since
- certain gateways appear multiple times in the routing table.
-
- It is up to the caller to weed out duplicates
- */
+/* The same gateway can appear on multiple routes. The caller removes duplicates. */
 int getgateways(struct sockaddr_in6 **gws) {
     char *buf, *next, *lim;
     size_t len;
     struct rt_msghdr *rtm;
-    struct sockaddr *sa, *rti_info[RTAX_MAX];
     int rtcount = 0;
 
-    if (!gws) {
+    if (!gws)
         return PCP_ERR_UNKNOWN;
-    }
+    *gws = NULL;
 
-    /* net_rt_dump() will return all route entries with gateways */
     buf = net_rt_dump(NET_RT_FLAGS, 0, RTF_GATEWAY, &len);
     if (!buf)
         return PCP_ERR_UNKNOWN;
     lim = buf + len;
-    for (next = buf; next < lim; next += rtm->rtm_msglen) {
+    for (next = buf; (size_t)(lim - next) >= sizeof(*rtm); next += rtm->rtm_msglen) {
+        const struct sockaddr *gateway;
+        struct sockaddr_in6 *grown, *in6;
+
         rtm = (struct rt_msghdr *)next;
-        sa = (struct sockaddr *)(rtm + 1);
-        get_rtaddrs(rtm->rtm_addrs, sa, rti_info);
+        if (rtm->rtm_msglen < sizeof(*rtm) || rtm->rtm_msglen > (size_t)(lim - next))
+            break;
+        if (rtm->rtm_version != RTM_VERSION)
+            continue;
+        gateway = route_gateway(rtm);
+        if (!gateway)
+            continue;
 
-        if ((sa = rti_info[RTAX_GATEWAY]) != NULL)
+        grown = realloc(*gws, sizeof(*grown) * (rtcount + 1));
+        if (!grown) {
+            free(*gws);
+            free(buf);
+            *gws = NULL;
+            return PCP_ERR_NO_MEM;
+        }
+        *gws = grown;
+        in6 = &grown[rtcount++];
+        if (gateway->sa_family == AF_INET) {
+            const struct sockaddr_in *in4 = (const struct sockaddr_in *)gateway;
 
-            if ((rtm->rtm_addrs & (RTA_DST | RTA_GATEWAY)) ==
-                (RTA_DST | RTA_GATEWAY)) {
-                struct sockaddr_in6 *in6 = *gws;
-
-                *gws = (struct sockaddr_in6 *)realloc(
-                    *gws, sizeof(struct sockaddr_in6) * (rtcount + 1));
-
-                if (!*gws) {
-                    if (in6)
-                        free(in6);
-                    free(buf);
-                    return PCP_ERR_NO_MEM;
-                }
-
-                in6 = (*gws) + rtcount;
-                memset(in6, 0, sizeof(struct sockaddr_in6));
-
-                if (sa->sa_family == AF_INET) {
-                    /* IPv4 gateways as returned as IPv4 mapped IPv6 addresses
-                     */
-                    in6->sin6_family = AF_INET6;
-                    S6_ADDR32(&in6->sin6_addr)
-                    [0] = ((struct sockaddr_in *)(rti_info[RTAX_GATEWAY]))
-                              ->sin_addr.s_addr;
-                    TO_IPV6MAPPED(&in6->sin6_addr);
-                } else if (sa->sa_family == AF_INET6) {
-                    memcpy(in6, (struct sockaddr_in6 *)rti_info[RTAX_GATEWAY],
-                           sizeof(struct sockaddr_in6));
-                } else {
-                    continue;
-                }
-                rtcount++;
-            }
+            memset(in6, 0, sizeof(*in6));
+            in6->sin6_len = sizeof(*in6);
+            in6->sin6_family = AF_INET6;
+            S6_ADDR32(&in6->sin6_addr)[0] = in4->sin_addr.s_addr;
+            TO_IPV6MAPPED(&in6->sin6_addr);
+        } else {
+            memcpy(in6, gateway, sizeof(*in6));
+        }
     }
     free(buf);
     return rtcount;
