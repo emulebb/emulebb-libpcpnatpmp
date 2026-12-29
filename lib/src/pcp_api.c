@@ -151,6 +151,8 @@ static pcp_ctx_t *pcp_init_internal(uint8_t autodiscovery,
         PCP_LOG(PCP_LOGLVL_WARN, "%s",
                 "Error occurred while creating a PCP socket.");
 
+        /* WHY: The caller gets no context and there is no socket to close. */
+        free(ctx);
         PCP_LOG_END(PCP_LOGLVL_DEBUG);
         return NULL;
     }
