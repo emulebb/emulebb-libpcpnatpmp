@@ -4,9 +4,12 @@ name: CMake on multiple platforms
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "libpcpnatpmp-master-emule", "fix/ipv4-callback-refusal-upstream" ]
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "libpcpnatpmp-master-emule", "fix/ipv4-callback-refusal-upstream" ]
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -53,7 +56,9 @@ jobs:
             c_compiler: cl
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Set reusable strings
       # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
@@ -79,6 +84,15 @@ jobs:
     - name: Test
       # Run the CTest suite from the configured build tree.
       run: ctest --test-dir ${{ steps.strings.outputs.build-output-dir }} --build-config ${{ matrix.build_type }} --output-on-failure
+
+    - name: Check socket initialization cleanup under LeakSanitizer
+      if: runner.os == 'Linux' && matrix.c_compiler == 'gcc'
+      shell: bash
+      run: |
+        build="$RUNNER_TEMP/pcp-init-lsan"
+        cmake -S . -B "$build" -DCMAKE_C_COMPILER=gcc -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=leak
+        cmake --build "$build" --target test_pcp_init_failure --parallel 2
+        ctest --test-dir "$build" --output-on-failure --no-tests=error -R '^test_pcp_init_failure$'
 
     - name: Install
       # Validate CMake install rules.

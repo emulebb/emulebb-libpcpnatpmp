@@ -15,6 +15,7 @@ check_PROGRAMS = test_server_restart \
                  test_lifetime_renewal \
                  test_pcp_client_db \
                  test_pcp_api \
+                 test_pcp_init_failure \
                  test_prefer_failure_response \
                  test_pcp_cli_nonce \
                  test_sock_ntop \
@@ -86,6 +87,10 @@ test_pcp_client_db_LDFLAGS = -static
 test_pcp_api_SOURCES = test_pcp_api.c
 test_pcp_api_LDADD = $(top_builddir)/lib/libpcpnatpmp.la
 test_pcp_api_LDFLAGS = -static
+
+test_pcp_init_failure_SOURCES = test_pcp_init_failure.c
+test_pcp_init_failure_LDADD = $(top_builddir)/lib/libpcpnatpmp.la
+test_pcp_init_failure_LDFLAGS = -static
 
 test_prefer_failure_response_SOURCES = test_prefer_failure_response.c
 test_prefer_failure_response_LDADD = $(top_builddir)/lib/libpcpnatpmp.la
