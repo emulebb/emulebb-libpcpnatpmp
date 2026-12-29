@@ -29,7 +29,8 @@
 #include "default_config.h"
 #endif
 
-#ifndef HAVE_GETTIMEOFDAY
+// MinGW-w64 already supplies gettimeofday and struct timezone.
+#if !defined(HAVE_GETTIMEOFDAY) && !defined(__MINGW32__)
 #include <time.h>
 #include <windows.h>
 #if defined(_MSC_VER) || defined(_MSC_EXTENSIONS)
@@ -85,4 +86,4 @@ int gettimeofday(struct timeval *tv, struct timezone *tz) {
     return 0;
 }
 
-#endif // HAVE_GETTIMEOFDAY
+#endif // Windows gettimeofday fallback
