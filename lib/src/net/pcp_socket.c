@@ -625,8 +625,12 @@ void pcp_socket_close_announce(struct pcp_server *s) {
 }
 
 #ifdef WIN32
+#define PCP_CMSG_FIRSTHDR WSA_CMSG_FIRSTHDR
+#define PCP_CMSG_NXTHDR WSA_CMSG_NXTHDR
 #define PCP_CMSG_DATA(msg) (WSA_CMSG_DATA(msg))
 #else // WIN32
+#define PCP_CMSG_FIRSTHDR CMSG_FIRSTHDR
+#define PCP_CMSG_NXTHDR CMSG_NXTHDR
 #define PCP_CMSG_DATA(msg) (CMSG_DATA(msg))
 #endif // WIN32
 
@@ -706,8 +710,8 @@ static ssize_t pcp_socket_recvfrom_impl(PCP_SOCKET sock, void *buf, size_t len,
 
     // Processing control message
     if (ret > 0) {
-        for (cmsg = CMSG_FIRSTHDR(&msg); cmsg != NULL;
-             cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+        for (cmsg = PCP_CMSG_FIRSTHDR(&msg); cmsg != NULL;
+             cmsg = PCP_CMSG_NXTHDR(&msg, cmsg)) {
             if (cmsg->cmsg_level == IPPROTO_IP &&
                 cmsg->cmsg_type == IP_PKTINFO) {
                 struct in_pktinfo *pktinfo =
