@@ -52,7 +52,7 @@ set_target_properties (pcpnatpmp PROPERTIES
 )
 
 if (WIN32)
-    target_link_libraries (pcpnatpmp PUBLIC ws2_32.lib Iphlpapi.lib)
+    target_link_libraries (pcpnatpmp PUBLIC ws2_32 iphlpapi)
 endif ()
 
 # include directories with source and header files

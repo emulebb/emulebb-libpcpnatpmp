@@ -12,6 +12,25 @@ permissions:
   contents: read
 
 jobs:
+  windows-cross:
+    name: Link Windows library from Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get -o APT::Update::Error-Mode=any update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix
+      - name: Cross-compile and link the library on a case-sensitive filesystem
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/pcp-mingw" -DCMAKE_SYSTEM_NAME=Windows \
+            -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON -DBUILD_TESTS=OFF -DBUILD_CLI_CLIENT=OFF -DBUILD_SERVER=OFF
+          cmake --build "$RUNNER_TEMP/pcp-mingw" --target pcpnatpmp --parallel 2
+          x86_64-w64-mingw32-objdump -f "$RUNNER_TEMP"/pcp-mingw/lib/*pcpnatpmp.dll | grep -F 'pei-x86-64'
+
   build:
     runs-on: ${{ matrix.os }}
 

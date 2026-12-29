@@ -26,8 +26,12 @@
 #ifndef PCP_GETTIMEOFDAY
 #define PCP_GETTIMEOFDAY
 
+#ifdef __MINGW32__
+#include <sys/time.h>
+#else
 struct timeval;
 struct timezone;
 int gettimeofday(struct timeval *tv, struct timezone *tz);
+#endif
 
 #endif /*PCP_GETTIMEOFDAY*/
